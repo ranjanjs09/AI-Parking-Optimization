@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>AI Parking Dashboard</title>
+<style>
+    :root {
+        --empty-color: #23834c;
+        --occupied-color: #c64b4b;
+        --bg: #f7faf6;
+        --card-bg: #ffffff;
+        --text: #183126;
+        --muted: #64776a;
+        --border: #dce8da;
+        --accent: #19834b;
+        --shadow: 0 20px 48px rgba(38, 75, 46, 0.09), 0 3px 12px rgba(38, 75, 46, 0.04);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+
+    body {
+        margin: 0;
+        font-family: -apple-system, "Segoe UI", Roboto, sans-serif;
+        background:
+            radial-gradient(ellipse at 8% 0%, rgba(74, 156, 83, 0.09), transparent 34%),
+            radial-gradient(ellipse at 92% 18%, rgba(144, 188, 116, 0.12), transparent 30%),
+            linear-gradient(145deg, #f7faf6 0%, #eff6ed 55%, #e8f2e5 100%);
+        color: var(--text);
+        min-height: 100vh;
+        padding: 36px 24px 30px;
+    }
+    header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 20px;
+        max-width: 1200px;
+        margin: 0 auto 28px;
+        padding: 24px 28px;
+        border: 1px solid var(--border);
+        border-radius: 24px;
+        background: rgba(255, 255, 255, 0.88);
+        box-shadow: var(--shadow);
+    }
+    h1 { margin: 0; font-size: clamp(1.6rem, 2.2vw, 2.4rem); letter-spacing: -0.04em; }
+    .subtitle { color: var(--muted); font-size: 0.9rem; margin-top: 6px; }
+
+    .stats {
+        display: flex;
+        gap: 12px;
+        flex-wrap: wrap;
+    }
+    .stat-card {
+        background: linear-gradient(155deg, #ffffff, #f4f8f2);
+        border: 1px solid var(--border);
+        border-radius: 16px;
+        padding: 14px 18px;
+        text-align: center;
+        min-width: 110px;
+        box-shadow: 0 8px 20px rgba(38, 75, 46, 0.05);
+    }
+    .stat-card .num { font-size: 1.7rem; font-weight: 700; line-height: 1.1; }
+    .stat-card .label { font-size: 0.7rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.1em; margin-top: 7px; }
+    .stat-available .num { color: var(--empty-color); }
+    .stat-occupied .num { color: var(--occupied-color); }
+
+    #grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(145px, 1fr));
+        gap: 15px;
+        max-width: 1200px;
+        margin: 0 auto;
+    }
+    .spot {
+        background: linear-gradient(155deg, #ffffff, #f8fbf6);
+        border-radius: 18px;
+        padding: 20px 12px 18px;
+        text-align: center;
+        border: 1px solid var(--border);
+        box-shadow: 0 8px 20px rgba(38, 75, 46, 0.05);
+        transition: border-color 0.2s, transform 0.2s, box-shadow 0.2s;
+    }
+    .spot:hover { transform: translateY(-2px); box-shadow: 0 14px 28px rgba(38, 75, 46, 0.1); }
+    .spot.empty { border-color: rgba(35, 131, 76, 0.35); }
+    .spot.occupied { border-color: rgba(198, 75, 75, 0.36); }
+    .spot .dot {
+        width: 14px; height: 14px;
+        border-radius: 50%;
+        margin: 0 auto 12px;
+    }
+    .spot.empty .dot { background: var(--empty-color); }
+    .spot.occupied .dot { background: var(--occupied-color); }
+    .spot .id { font-weight: 700; font-size: 1rem; }
+    .spot .label { font-size: 0.72rem; color: var(--muted); text-transform: capitalize; margin-top: 5px; letter-spacing: 0.08em; }
+    .spot .prediction {
+        font-size: 0.68rem;
+        color: #8a5b0a;
+        margin-top: 6px;
+        padding-top: 6px;
+        border-top: 1px dashed #d7e4d3;
+    }
+
+    #empty-state {
+        color: var(--muted);
+        text-align: center;
+        max-width: 1200px;
+        margin: 12px auto 0;
+        padding: 64px 20px;
+        border: 1px dashed #cbdcc8;
+        border-radius: 18px;
+        background: rgba(255, 255, 255, 0.82);
+        display: none;
+    }
+    footer {
+        max-width: 1200px;
+        margin: 26px auto 0;
+        color: var(--muted);
+        font-size: 0.8rem;
+        text-align: center;
+    }
+
+    a:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 4px;
+    }
+
+    @media (max-width: 720px) {
+        body { padding: 20px 14px; }
+        header { padding: 20px; align-items: flex-start; }
+        .stats { width: 100%; }
+        .stat-card { flex: 1 1 calc(50% - 8px); min-width: 100px; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        *, *::before, *::after { scroll-behavior: auto !important; transition-duration: 0.01ms !important; }
+    }
+</style>
+</head>
+<body>
+
+<header>
+    <div>
+        <h1>🚗 AI Parking Dashboard</h1>
+        <div class="subtitle" id="last-updated">Waiting for data...</div>
+    </div>
+    <div class="stats">
+        <div class="stat-card stat-available">
+            <div class="num" id="stat-available">-</div>
+            <div class="label">Available</div>
+        </div>
+        <div class="stat-card stat-occupied">
+            <div class="num" id="stat-occupied">-</div>
+            <div class="label">Occupied</div>
+        </div>
+        <div class="stat-card">
+            <div class="num" id="stat-total">-</div>
+            <div class="label">Total Spots</div>
+        </div>
+    </div>
+</header>
+
+<div id="grid"></div>
+<div id="empty-state">
+    Koi data nahi mila abhi tak. <br>
+    <code>push_live_status.py</code> chalao ya <code>/api/status</code> pe POST karo.
+</div>
+
+<footer>Auto-refreshing every 3 seconds &middot; AI Parking Optimization &mdash; Module 2</footer>
+
+<script>
+async function refreshStatus() {
+    try {
+        const [statusRes, predictRes] = await Promise.all([
+            fetch('/api/status'),
+            fetch('/api/predict')
+        ]);
+        const data = await statusRes.json();
+        const predictData = await predictRes.json();
+        const predictions = predictData.predictions || {};
+
+        document.getElementById('stat-available').textContent = data.available;
+        document.getElementById('stat-occupied').textContent = data.occupied;
+        document.getElementById('stat-total').textContent = data.total;
+        document.getElementById('last-updated').textContent =
+            data.last_updated ? `Last updated: ${data.last_updated}` : 'Waiting for data...';
+
+        const grid = document.getElementById('grid');
+        const emptyState = document.getElementById('empty-state');
+        const spots = data.spots || {};
+        const spotIds = Object.keys(spots);
+
+        if (spotIds.length === 0) {
+            grid.style.display = 'none';
+            emptyState.style.display = 'block';
+            return;
+        }
+        grid.style.display = 'grid';
+        emptyState.style.display = 'none';
+
+        grid.innerHTML = spotIds.map(id => {
+            const status = spots[id];
+            const pred = predictions[id];
+            let predictionHtml = '';
+            if (pred) {
+                const key = Object.keys(pred).find(k => k.startsWith('predicted_in_'));
+                if (key) {
+                    const mins = key.replace('predicted_in_', '').replace('min', '');
+                    predictionHtml = `<div class="prediction">in ${mins}min: ${pred[key]} (${Math.round(pred.confidence * 100)}%)</div>`;
+                }
+            }
+            return `
+                <div class="spot ${status}">
+                    <div class="dot"></div>
+                    <div class="id">${id}</div>
+                    <div class="label">${status}</div>
+                    ${predictionHtml}
+                </div>
+            `;
+        }).join('');
+    } catch (err) {
+        console.error('Failed to fetch status', err);
+    }
+}
+
+refreshStatus();
+setInterval(refreshStatus, 3000);
+</script>
+
+</body>
+</html>

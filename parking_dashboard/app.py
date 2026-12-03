@@ -1,5 +1,6 @@
 from flask import Flask, jsonify, request, send_from_directory
 from datetime import datetime
+import csv
 import os
 import json
 import threading
@@ -7,7 +8,10 @@ import uuid
 
 app = Flask(__name__, static_folder="static")
 
+PROJECT_ROOT = os.path.dirname(os.path.dirname(__file__))
 STATUS_FILE = os.path.join(os.path.dirname(__file__), "current_status.json")
+LIVE_HISTORY_FILE = os.path.join(os.path.dirname(__file__), "occupancy_history.csv")
+SYNTHETIC_HISTORY_FILE = os.path.join(PROJECT_ROOT, "prediction_module", "history.csv")
 BOOKINGS_FILE = os.path.join(os.path.dirname(__file__), "bookings.json")
 BOOKING_HISTORY_FILE = os.path.join(os.path.dirname(__file__), "booking_history.json")
 lock = threading.Lock()
@@ -81,6 +85,23 @@ def save_state_to_disk():
         json.dump(state, f, indent=2)
 
 
+def save_status_history(timestamp, spots):
+    known_spots = [
+        (spot_id, status)
+        for spot_id, status in sorted(spots.items())
+        if status in ("empty", "occupied")
+    ]
+    if not known_spots:
+        return
+
+    write_header = not os.path.exists(LIVE_HISTORY_FILE)
+    with open(LIVE_HISTORY_FILE, "a", newline="") as f:
+        writer = csv.writer(f)
+        if write_header:
+            writer.writerow(["timestamp", "spot_id", "status"])
+        writer.writerows((timestamp, spot_id, status) for spot_id, status in known_spots)
+
+
 def save_bookings_to_disk():
     with open(BOOKINGS_FILE, "w") as f:
         json.dump(bookings, f, indent=2)
@@ -110,6 +131,11 @@ def dashboard():
     return send_from_directory("static", "index.html")
 
 
+@app.route("/history")
+def history():
+    return send_from_directory("static", "history.html")
+
+
 @app.route("/api/status", methods=["GET"])
 def get_status():
     with lock:
@@ -123,12 +149,81 @@ def update_status():
         return jsonify({"error": "Body must be a JSON object of spot_id -> status"}), 400
 
     with lock:
+        status_changed = new_spots != state["spots"]
         state["spots"] = new_spots
         state["last_updated"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         recompute_counts()
         save_state_to_disk()
+        if status_changed:
+            save_status_history(state["last_updated"], new_spots)
 
     return jsonify({"message": "Status updated", "state": state})
+
+
+@app.route("/api/analytics/history", methods=["GET"])
+def get_occupancy_history():
+    records = {}
+    for history_file in (SYNTHETIC_HISTORY_FILE, LIVE_HISTORY_FILE):
+        if not os.path.exists(history_file):
+            continue
+        with open(history_file, newline="") as f:
+            reader = csv.DictReader(f)
+            if reader.fieldnames != ["timestamp", "spot_id", "status"]:
+                raise ValueError(f"History file has an invalid header: {history_file}")
+            for row in reader:
+                timestamp = datetime.strptime(row["timestamp"], "%Y-%m-%d %H:%M:%S")
+                spot_id = row["spot_id"]
+                status = row["status"]
+                if not spot_id or status not in ("empty", "occupied"):
+                    raise ValueError(f"History file contains an invalid record: {history_file}")
+                records[(timestamp, spot_id)] = status
+
+    snapshots = {}
+    for (timestamp, _spot_id), status in records.items():
+        snapshot = snapshots.setdefault(timestamp, {"occupied": 0, "total": 0})
+        snapshot["total"] += 1
+        snapshot["occupied"] += status == "occupied"
+
+    history_points = [
+        {
+            "timestamp": timestamp.strftime("%Y-%m-%d %H:%M:%S"),
+            "occupied": snapshot["occupied"],
+            "total": snapshot["total"],
+            "utilization": round(snapshot["occupied"] / snapshot["total"] * 100, 1),
+        }
+        for timestamp, snapshot in sorted(snapshots.items())
+    ]
+
+    hourly_totals = [{"occupied": 0, "total": 0, "samples": 0} for _ in range(24)]
+    weekday_totals = [{"occupied": 0, "total": 0, "samples": 0} for _ in range(7)]
+    for timestamp, snapshot in snapshots.items():
+        hourly = hourly_totals[timestamp.hour]
+        weekday = weekday_totals[timestamp.weekday()]
+        for aggregate in (hourly, weekday):
+            aggregate["occupied"] += snapshot["occupied"]
+            aggregate["total"] += snapshot["total"]
+            aggregate["samples"] += 1
+
+    def format_aggregates(aggregates, labels):
+        return [
+            {
+                "label": label,
+                "utilization": round(item["occupied"] / item["total"] * 100, 1)
+                if item["total"] else None,
+                "samples": item["samples"],
+            }
+            for item, label in zip(aggregates, labels)
+        ]
+
+    return jsonify({
+        "history": history_points,
+        "hourly": format_aggregates(hourly_totals, [f"{hour:02d}:00" for hour in range(24)]),
+        "weekdays": format_aggregates(
+            weekday_totals,
+            ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
+        ),
+        "record_count": len(records),
+    })
 
 
 @app.route("/api/bookings", methods=["GET"])

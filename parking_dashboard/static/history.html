@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Historical occupancy charts and parking usage analysis.">
+<title>History &amp; Analysis | AI Parking</title>
+<style>
+    :root {
+        --bg: #f3f8f1;
+        --panel: rgba(255, 255, 255, 0.94);
+        --border: #dce8da;
+        --text: #183126;
+        --muted: #64776a;
+        --accent: #19834b;
+        --accent-soft: #e8f4e8;
+        --occupied: #c64b4b;
+        --shadow: 0 16px 38px rgba(38, 75, 46, 0.08);
+    }
+    * { box-sizing: border-box; }
+    body {
+        margin: 0;
+        min-height: 100vh;
+        padding: 30px 22px;
+        color: var(--text);
+        font-family: -apple-system, "Segoe UI", Roboto, sans-serif;
+        background:
+            radial-gradient(ellipse at 8% 0%, rgba(74, 156, 83, 0.09), transparent 34%),
+            linear-gradient(145deg, #f7faf6, var(--bg));
+    }
+    main { max-width: 1200px; margin: 0 auto; }
+    .topbar, .panel, .metric {
+        border: 1px solid var(--border);
+        border-radius: 20px;
+        background: var(--panel);
+        box-shadow: var(--shadow);
+    }
+    .topbar {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 18px;
+        flex-wrap: wrap;
+        padding: 20px 24px;
+    }
+    .brand { display: flex; align-items: center; gap: 13px; }
+    .brand-mark {
+        display: grid;
+        place-items: center;
+        width: 44px;
+        height: 44px;
+        border-radius: 13px;
+        background: linear-gradient(145deg, #8ed39a, #2e9657);
+        color: white;
+        font-weight: 800;
+        font-size: 1.2rem;
+    }
+    h1 { margin: 0; font-size: clamp(1.45rem, 3vw, 2rem); letter-spacing: -0.04em; }
+    .subtitle { margin-top: 5px; color: var(--muted); font-size: 0.88rem; }
+    .top-actions { display: flex; gap: 10px; align-items: center; }
+    .button, select {
+        border: 1px solid var(--border);
+        border-radius: 11px;
+        padding: 10px 14px;
+        background: #fff;
+        color: var(--text);
+        font: inherit;
+        font-size: 0.85rem;
+    }
+    .button { color: var(--accent); font-weight: 650; text-decoration: none; }
+    .button:hover { background: var(--accent-soft); }
+    .metrics {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 14px;
+        margin: 20px 0;
+    }
+    .metric { padding: 19px 21px; }
+    .metric-label {
+        color: var(--muted);
+        font-size: 0.72rem;
+        font-weight: 650;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+    }
+    .metric-value { margin-top: 9px; font-size: clamp(1.5rem, 3vw, 2rem); font-weight: 750; }
+    .metric-note { margin-top: 4px; color: var(--muted); font-size: 0.8rem; }
+    .charts {
+        display: grid;
+        grid-template-columns: minmax(0, 1.55fr) minmax(280px, 1fr);
+        gap: 16px;
+    }
+    .panel { padding: 20px; min-width: 0; }
+    .panel-heading {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        gap: 12px;
+        margin-bottom: 12px;
+    }
+    h2 { margin: 0; font-size: 1rem; letter-spacing: -0.02em; }
+    .panel-description { margin: 5px 0 0; color: var(--muted); font-size: 0.8rem; }
+    .chart { display: block; width: 100%; overflow: visible; }
+    .chart text { fill: var(--muted); font: 11px -apple-system, "Segoe UI", sans-serif; }
+    .chart .grid-line { stroke: #e7eee5; stroke-width: 1; }
+    .chart .area { fill: rgba(35, 131, 76, 0.1); }
+    .chart .line { fill: none; stroke: var(--accent); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+    .chart .bar { fill: #60ad72; }
+    .chart .bar.peak { fill: var(--accent); }
+    .chart .empty-bar { fill: #edf2eb; }
+    .line-panel { grid-row: span 2; }
+    .booking-panel { margin-top: 16px; }
+    .history-table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; text-align: left; font-size: 0.84rem; }
+    th, td { padding: 12px 10px; border-top: 1px solid var(--border); white-space: nowrap; }
+    th {
+        color: var(--muted);
+        font-size: 0.68rem;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+    }
+    .status { font-weight: 650; text-transform: capitalize; }
+    .status.active { color: var(--accent); }
+    .status.cancelled { color: var(--muted); }
+    .empty, .error { padding: 24px 12px; color: var(--muted); text-align: center; }
+    .error { color: var(--occupied); }
+    .loading { color: var(--muted); }
+    footer { padding: 22px 0 4px; color: var(--muted); text-align: center; font-size: 0.76rem; }
+    @media (max-width: 760px) {
+        body { padding: 18px 13px; }
+        .charts { grid-template-columns: 1fr; }
+        .line-panel { grid-row: auto; }
+    }
+    @media (max-width: 520px) {
+        .metrics { grid-template-columns: 1fr; gap: 9px; }
+        .metric { padding: 15px 17px; }
+        .topbar { padding: 17px; }
+        .panel { padding: 16px 12px; }
+        .top-actions { width: 100%; }
+        .top-actions .button { flex: 1; text-align: center; }
+        .top-actions select { flex: 1; }
+    }
+</style>
+</head>
+<body>
+<main>
+    <header class="topbar">
+        <div class="brand">
+            <div class="brand-mark" aria-hidden="true">P</div>
+            <div>
+                <h1>History &amp; analysis</h1>
+                <div class="subtitle" id="history-subtitle">Loading occupancy history…</div>
+            </div>
+        </div>
+        <div class="top-actions">
+            <label for="range-select" class="subtitle">Trend range</label>
+            <select id="range-select" aria-label="Occupancy trend range">
+                <option value="1">Last 24 hours</option>
+                <option value="7" selected>Last 7 days</option>
+                <option value="30">Last 30 days</option>
+                <option value="all">All history</option>
+            </select>
+            <a class="button" href="/dashboard">Back to dashboard</a>
+        </div>
+    </header>
+
+    <section class="metrics" aria-label="Occupancy summary">
+        <article class="metric">
+            <div class="metric-label">Average utilization</div>
+            <div class="metric-value" id="average-utilization">—</div>
+            <div class="metric-note">Across recorded parking snapshots</div>
+        </article>
+        <article class="metric">
+            <div class="metric-label">Peak utilization</div>
+            <div class="metric-value" id="peak-utilization">—</div>
+            <div class="metric-note" id="peak-time">Waiting for history</div>
+        </article>
+        <article class="metric">
+            <div class="metric-label">Recorded observations</div>
+            <div class="metric-value" id="observation-count">—</div>
+            <div class="metric-note">Spot readings used in analysis</div>
+        </article>
+    </section>
+
+    <div id="page-error" class="panel error" role="alert" hidden></div>
+    <section class="charts" aria-label="Parking utilization analysis">
+        <article class="panel line-panel">
+            <div class="panel-heading">
+                <div>
+                    <h2>Occupancy over time</h2>
+                    <p class="panel-description">Share of recorded spots marked occupied</p>
+                </div>
+                <span class="panel-description" id="trend-count"></span>
+            </div>
+            <div id="trend-chart" class="loading">Loading chart…</div>
+        </article>
+        <article class="panel">
+            <div class="panel-heading">
+                <div>
+                    <h2>Utilization by hour</h2>
+                    <p class="panel-description">Average occupancy for each hour of the day</p>
+                </div>
+            </div>
+            <div id="hour-chart" class="loading">Loading chart…</div>
+        </article>
+        <article class="panel">
+            <div class="panel-heading">
+                <div>
+                    <h2>Utilization by weekday</h2>
+                    <p class="panel-description">Average occupancy across recorded days</p>
+                </div>
+            </div>
+            <div id="weekday-chart" class="loading">Loading chart…</div>
+        </article>
+    </section>
+
+    <section class="panel booking-panel">
+        <div class="panel-heading">
+            <div>
+                <h2>Booking history</h2>
+                <p class="panel-description">Recent reservations and cancellations</p>
+            </div>
+            <span class="panel-description" id="booking-count"></span>
+        </div>
+        <div id="booking-history" class="loading">Loading booking history…</div>
+    </section>
+    <footer>AI Parking Optimization · History combines generated occupancy data and live status changes.</footer>
+</main>
+<script>
+let analyticsData = null;
+
+function escapeHtml(value) {
+    return String(value).replace(/[&<>"']/g, character => ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;'
+    })[character]);
+}
+
+function formatTime(timestamp) {
+    return new Date(timestamp.replace(' ', 'T')).toLocaleString([], {
+        month: 'short',
+        day: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit'
+    });
+}
+
+function renderTrendChart(history) {
+    const container = document.getElementById('trend-chart');
+    const range = document.getElementById('range-select').value;
+    const latestTime = history.length ? new Date(history[history.length - 1].timestamp.replace(' ', 'T')) : null;
+    const cutoff = range === 'all' || !latestTime
+        ? null
+        : new Date(latestTime.getTime() - Number(range) * 24 * 60 * 60 * 1000);
+    const selected = cutoff
+        ? history.filter(point => new Date(point.timestamp.replace(' ', 'T')) >= cutoff)
+        : history;
+
+    document.getElementById('trend-count').textContent =
+        `${selected.length.toLocaleString()} snapshots`;
+    if (selected.length === 0) {
+        container.innerHTML = '<div class="empty">No occupancy history is available for this range.</div>';
+        return;
+    }
+
+    const points = selected.length > 140
+        ? Array.from({ length: 140 }, (_, index) =>
+            selected[Math.round(index * (selected.length - 1) / 139)])
+        : selected;
+    const width = 800;
+    const height = 290;
+    const left = 54;
+    const right = 12;
+    const top = 14;
+    const bottom = 40;
+    const plotWidth = width - left - right;
+    const plotHeight = height - top - bottom;
+    const x = index => left + (points.length === 1 ? plotWidth / 2 : index * plotWidth / (points.length - 1));
+    const y = value => top + (100 - value) * plotHeight / 100;
+    const linePath = points.map((point, index) =>
+        `${index === 0 ? 'M' : 'L'} ${x(index).toFixed(1)} ${y(point.utilization).toFixed(1)}`
+    ).join(' ');
+    const areaPath = `${linePath} L ${x(points.length - 1).toFixed(1)} ${y(0)} L ${x(0).toFixed(1)} ${y(0)} Z`;
+    const yTicks = [0, 25, 50, 75, 100].map(value => `
+        <line class="grid-line" x1="${left}" y1="${y(value)}" x2="${width - right}" y2="${y(value)}"></line>
+        <text x="${left - 10}" y="${y(value) + 4}" text-anchor="end">${value}%</text>
+    `).join('');
+    const xLabels = [0, Math.floor((points.length - 1) / 2), points.length - 1]
+        .filter((index, position, all) => all.indexOf(index) === position)
+        .map(index => `
+            <text x="${x(index)}" y="${height - 10}" text-anchor="${index === 0 ? 'start' : index === points.length - 1 ? 'end' : 'middle'}">
+                ${escapeHtml(formatTime(points[index].timestamp))}
+            </text>
+        `).join('');
+
+    container.innerHTML = `
+        <svg class="chart" viewBox="0 0 ${width} ${height}" role="img"
+             aria-label="Parking occupancy history line chart">
+            ${yTicks}
+            <path class="area" d="${areaPath}"></path>
+            <path class="line" d="${linePath}"></path>
+            ${xLabels}
+        </svg>`;
+}
+
+function renderBarChart(containerId, values, shortLabels) {
+    const container = document.getElementById(containerId);
+    if (!values.some(item => item.utilization !== null)) {
+        container.innerHTML = '<div class="empty">No records available yet.</div>';
+        return;
+    }
+
+    const width = 480;
+    const height = 220;
+    const left = 34;
+    const right = 8;
+    const top = 12;
+    const bottom = 38;
+    const chartWidth = width - left - right;
+    const chartHeight = height - top - bottom;
+    const slotWidth = chartWidth / values.length;
+    const barWidth = Math.max(3, Math.min(20, slotWidth * 0.62));
+    const grid = [0, 50, 100].map(value => {
+        const y = top + (100 - value) * chartHeight / 100;
+        return `<line class="grid-line" x1="${left}" y1="${y}" x2="${width - right}" y2="${y}"></line>
+                <text x="${left - 6}" y="${y + 4}" text-anchor="end">${value}</text>`;
+    }).join('');
+    const bars = values.map((item, index) => {
+        const x = left + index * slotWidth + (slotWidth - barWidth) / 2;
+        const value = item.utilization || 0;
+        const barHeight = value * chartHeight / 100;
+        const label = shortLabels[index];
+        const title = `${item.label}: ${item.utilization === null ? 'No data' : `${item.utilization}%`}`;
+        return `
+            <g>
+                <title>${escapeHtml(title)}</title>
+                <rect class="${item.utilization === null ? 'empty-bar' : 'bar'}"
+                      x="${x}" y="${top + chartHeight - barHeight}" width="${barWidth}"
+                      height="${Math.max(1, barHeight)}" rx="3"></rect>
+                <text x="${x + barWidth / 2}" y="${height - 10}" text-anchor="middle">${escapeHtml(label)}</text>
+            </g>`;
+    }).join('');
+    container.innerHTML = `
+        <svg class="chart" viewBox="0 0 ${width} ${height}" role="img"
+             aria-label="${containerId === 'hour-chart' ? 'Average occupancy by hour' : 'Average occupancy by weekday'} bar chart">
+            ${grid}${bars}
+        </svg>`;
+}
+
+function renderBookings(entries) {
+    const container = document.getElementById('booking-history');
+    document.getElementById('booking-count').textContent =
+        `${entries.length.toLocaleString()} ${entries.length === 1 ? 'booking' : 'bookings'}`;
+    if (entries.length === 0) {
+        container.innerHTML = '<div class="empty">No bookings yet. Reservations will appear here.</div>';
+        return;
+    }
+
+    const rows = entries.map(booking => `
+        <tr>
+            <td>${escapeHtml(booking.spot_id)}</td>
+            <td>${escapeHtml(booking.name)}</td>
+            <td>${escapeHtml(booking.created_at)}</td>
+            <td><span class="status ${escapeHtml(booking.status)}">${escapeHtml(booking.status)}</span></td>
+            <td>${escapeHtml(booking.cancelled_at || '—')}</td>
+        </tr>
+    `).join('');
+    container.innerHTML = `
+        <div class="history-table-wrap">
+            <table>
+                <thead><tr><th>Spot</th><th>Reserved by</th><th>Booked at</th><th>Status</th><th>Cancelled at</th></tr></thead>
+                <tbody>${rows}</tbody>
+            </table>
+        </div>`;
+}
+
+function renderAnalytics() {
+    const history = analyticsData.history;
+    if (history.length === 0) {
+        document.getElementById('history-subtitle').textContent = 'No occupancy observations have been recorded.';
+        document.getElementById('average-utilization').textContent = '—';
+        document.getElementById('peak-utilization').textContent = '—';
+        document.getElementById('peak-time').textContent = 'Waiting for history';
+        document.getElementById('observation-count').textContent = '0';
+    } else {
+        const occupied = history.reduce((sum, point) => sum + point.occupied, 0);
+        const total = history.reduce((sum, point) => sum + point.total, 0);
+        const peak = history.reduce((best, point) =>
+            point.utilization > best.utilization ? point : best, history[0]);
+        document.getElementById('history-subtitle').textContent =
+            `${formatTime(history[0].timestamp)} – ${formatTime(history[history.length - 1].timestamp)}`;
+        document.getElementById('average-utilization').textContent =
+            `${(occupied / total * 100).toFixed(1)}%`;
+        document.getElementById('peak-utilization').textContent = `${peak.utilization.toFixed(1)}%`;
+        document.getElementById('peak-time').textContent = formatTime(peak.timestamp);
+        document.getElementById('observation-count').textContent =
+            analyticsData.record_count.toLocaleString();
+    }
+
+    renderTrendChart(history);
+    renderBarChart('hour-chart', analyticsData.hourly, analyticsData.hourly.map(item => item.label.slice(0, 2)));
+    renderBarChart('weekday-chart', analyticsData.weekdays, ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']);
+}
+
+async function loadAnalytics() {
+    const errorPanel = document.getElementById('page-error');
+    errorPanel.hidden = true;
+    try {
+        const [analyticsResponse, bookingsResponse] = await Promise.all([
+            fetch('/api/analytics/history'),
+            fetch('/api/bookings/history')
+        ]);
+        if (!analyticsResponse.ok || !bookingsResponse.ok) {
+            throw new Error('Unable to load history data. Please try again.');
+        }
+        analyticsData = await analyticsResponse.json();
+        renderAnalytics();
+        renderBookings(await bookingsResponse.json());
+    } catch (error) {
+        console.error('Failed to load history and analysis', error);
+        errorPanel.textContent = error.message || 'Unable to load history data.';
+        errorPanel.hidden = false;
+        document.getElementById('trend-chart').textContent = 'Chart unavailable';
+        document.getElementById('hour-chart').textContent = 'Chart unavailable';
+        document.getElementById('weekday-chart').textContent = 'Chart unavailable';
+        document.getElementById('booking-history').textContent = 'Booking history unavailable';
+    }
+}
+
+document.getElementById('range-select').addEventListener('change', () => {
+    if (analyticsData) renderTrendChart(analyticsData.history);
+});
+loadAnalytics();
+</script>
+</body>
+</html>
