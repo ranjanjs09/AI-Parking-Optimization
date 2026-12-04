@@ -98,22 +98,31 @@ def save_status_history(timestamp, spots):
     if not known_spots:
         return
 
-    write_header = not os.path.exists(LIVE_HISTORY_FILE)
-    with open(LIVE_HISTORY_FILE, "a", newline="") as f:
-        writer = csv.writer(f)
-        if write_header:
-            writer.writerow(["timestamp", "spot_id", "status"])
-        writer.writerows((timestamp, spot_id, status) for spot_id, status in known_spots)
+    try:
+        write_header = not os.path.exists(LIVE_HISTORY_FILE)
+        with open(LIVE_HISTORY_FILE, "a", newline="") as f:
+            writer = csv.writer(f)
+            if write_header:
+                writer.writerow(["timestamp", "spot_id", "status"])
+            writer.writerows((timestamp, spot_id, status) for spot_id, status in known_spots)
+    except OSError:
+        pass
 
 
 def save_bookings_to_disk():
-    with open(BOOKINGS_FILE, "w") as f:
-        json.dump(bookings, f, indent=2)
+    try:
+        with open(BOOKINGS_FILE, "w") as f:
+            json.dump(bookings, f, indent=2)
+    except OSError:
+        pass
 
 
 def save_booking_history_to_disk():
-    with open(BOOKING_HISTORY_FILE, "w") as f:
-        json.dump(booking_history, f, indent=2)
+    try:
+        with open(BOOKING_HISTORY_FILE, "w") as f:
+            json.dump(booking_history, f, indent=2)
+    except OSError:
+        pass
 
 
 def recompute_counts():
