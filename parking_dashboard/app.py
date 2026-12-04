@@ -1,4 +1,4 @@
-from flask import Flask, jsonify, request, send_from_directory
+from flask import Flask, jsonify, request, redirect
 from datetime import datetime
 import csv
 import os
@@ -81,8 +81,11 @@ def load_bookings_from_disk():
 
 
 def save_state_to_disk():
-    with open(STATUS_FILE, "w") as f:
-        json.dump(state, f, indent=2)
+    try:
+        with open(STATUS_FILE, "w") as f:
+            json.dump(state, f, indent=2)
+    except OSError:
+        pass
 
 
 def save_status_history(timestamp, spots):
@@ -123,12 +126,12 @@ def recompute_counts():
 
 @app.route("/")
 def welcome():
-    return send_from_directory("static", "welcome.html")
+    return redirect("/static/welcome.html")
 
 
 @app.route("/dashboard")
 def dashboard():
-    return send_from_directory("static", "index.html")
+    return redirect("/static/index.html")
 
 
 @app.route("/history")
