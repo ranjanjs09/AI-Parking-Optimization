@@ -1,4 +1,4 @@
-from flask import Flask, jsonify, request, redirect
+from flask import Flask, jsonify, request, redirect, send_from_directory
 from datetime import datetime
 import csv
 import os
@@ -57,6 +57,7 @@ def load_bookings_from_disk():
             saved_history = json.load(f)
         if not isinstance(saved_history, list) or any(not isinstance(item, dict) for item in saved_history):
             raise ValueError("Booking history file must contain a JSON array of booking objects")
+        booking_history.clear()
         booking_history.extend(saved_history)
 
     history_ids = {entry.get("id") for entry in booking_history}
@@ -323,9 +324,11 @@ def update_predictions():
     return jsonify({"message": "Predictions updated"})
 
 
+# Load persisted data for both direct starts and WSGI-style imports.
+load_state_from_disk()
+load_bookings_from_disk()
+
 if __name__ == "__main__":
-    load_state_from_disk()
-    load_bookings_from_disk()
     port = int(os.environ.get("PORT", 5001))
     print("Starting Parking Dashboard server...")
     print(f"Dashboard: http://localhost:{port}")
