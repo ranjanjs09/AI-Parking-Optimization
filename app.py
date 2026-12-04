@@ -24,7 +24,7 @@ import threading
 
 app = Flask(__name__, static_folder="static")
 
-STATUS_FILE = os.path.join(os.path.dirname(__file__), "current_status.json")
+STATUS_FILE = os.path.join(os.path.dirname(__file__), "parking_dashboard", "current_status.json")
 lock = threading.Lock()
 
 state = {
@@ -121,8 +121,10 @@ def update_predictions():
     return jsonify({"message": "Predictions updated"})
 
 
+load_state_from_disk()
+
+
 if __name__ == "__main__":
-    load_state_from_disk()
     port = int(os.environ.get("PORT", 5001))
     print("Starting Parking Dashboard server...")
     print(f"Welcome page: http://localhost:{port}")
